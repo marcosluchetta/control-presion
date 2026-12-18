@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Control de Hipertensión Arterial</title>
+  <meta name="description" content="Registro diario de presión arterial, estadísticas con media y alarmas de medicación.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f3efe7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d1412" media="(prefers-color-scheme: dark)">
+  <script>
+    // Aplica el tema guardado (Auto / Claro / Oscuro) antes de pintar, para evitar parpadeos.
+    (function () {
+      try {
+        var t = localStorage.getItem('hta_theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
+  <!-- PWA: instalación en el celular -->
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Presión">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="application-name" content="Presión">
+  <link rel="preload" href="./assets/fonts/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./assets/css/app.css">
+  <script src="./assets/vendor/chart.umd.js" defer></script>
+  <script src="./assets/js/icons.js" defer></script>
+  <script src="./assets/js/app.js" defer></script>
+</head>
+<body>
+
+  <!-- Banner de Alarma Activa (en pantalla) -->
+  <div id="alarmBanner" class="hidden alarm no-print" role="alertdialog" aria-live="assertive" aria-labelledby="alarmText">
+    <div class="alarm-inner">
+      <div class="alarm-top">
+        <div class="alarm-ring"><i data-lucide="bell-ring"></i></div>
+        <div>
+          <p class="alarm-kicker">¡Hora de tu medicación!</p>
+          <p id="alarmText" class="alarm-text">Tomar pastilla</p>
+        </div>
+      </div>
+      <div class="alarm-actions">
+        <button id="alarmTakeBtn" class="btn btn-ok"><i data-lucide="check-circle"></i> Tomada</button>
+        <button id="alarmSnoozeBtn" class="btn btn-snooze"><i data-lucide="clock"></i> Posponer 15 min</button>
+        <button id="alarmCloseBtn" class="btn btn-close">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de Notificaciones internas -->
+  <div id="toast" class="hidden toast no-print" role="status" aria-live="polite">
+    <i id="toastIcon" data-lucide="check-circle-2" class="ok"></i>
+    <span id="toastMsg"></span>
+  </div>
+
+  <!-- Modal de Confirmación reutilizable -->
+  <div id="confirmModal" class="hidden modal no-print" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-card">
+      <div class="modal-top">
+        <div class="modal-icon"><i data-lucide="alert-triangle" class="ic-lg"></i></div>
+        <div>
+          <h3 id="confirmTitle" class="modal-title">Confirmar acción</h3>
+          <p id="confirmMessage" class="modal-msg">¿Estás seguro?</p>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="confirmCancelBtn" class="btn btn-ghost">Cancelar</button>
+        <button id="confirmOkBtn" class="btn btn-danger">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Encabezado -->
+  <header class="appbar no-print">
+    <div class="appbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><i data-lucide="heart-pulse"></i></div>
+        <div class="brand-text">
+          <h1 class="brand-title">Control de Hipertensión</h1>
+          <p class="brand-sub">Registro diario, estadísticas con media y alarmas</p>
+        </div>
+      </div>
+      <div class="appbar-actions">
+        <div class="chip-clock num" aria-label="Hora actual">
+          <i data-lucide="clock"></i>
+          <span id="liveClock">--:--:--</span>
+        </div>
+        <button id="enableNotifBtn" class="icon-btn" aria-label="Notificaciones" title="Notificaciones">
+          <i data-lucide="bell"></i>
+          <span class="btn-label">Notificaciones</span>
+        </button>
+        <button id="themeBtn" class="icon-btn" aria-label="Tema: automático" title="Tema: automático">
+          <i data-lucide="sun-moon"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Navegación por 4 solapas (abajo en el celular, arriba en la computadora) -->
+  <nav class="tabbar no-print" role="tablist" aria-label="Navegación principal">
+    <button data-tab="register" role="tab" aria-selected="true" class="tab-btn is-active">
+      <span class="tab-ic"><i data-lucide="plus-circle"></i></span>
+      <span class="lbl-long">Registro</span><span class="lbl-short">Registro</span>
+    </button>
+    <button data-tab="stats" role="tab" aria-selected="false" class="tab-btn">
+      <span class="tab-ic"><i data-lucide="bar-chart-3"></i></span>
+      <span class="lbl-long">Estadísticas</span><span class="lbl-short">Estadísticas</span>
+    </button>
+    <button data-tab="meds" role="tab" aria-selected="false" class="tab-btn" aria-label="Medicación y Alarmas">
+      <span class="tab-ic"><i data-lucide="pill"></i></span>
+      <span class="lbl-long">Medicación y Alarmas</span><span class="lbl-short">Medicación</span>
+    </button>
+    <button data-tab="history" role="tab" aria-selected="false" class="tab-btn" aria-label="Historial y Exportar">
+      <span class="tab-ic"><i data-lucide="file-spreadsheet"></i></span>
+      <span class="lbl-long">Historial y Exportar</span><span class="lbl-short">Historial</span>
+    </button>
+  </nav>
+
+  <!-- Encabezado exclusivo para Impresión PDF -->
+  <div class="print-only">
+    <div class="print-head">
+      <div>
+        <h1>Reporte de Control de Hipertensión Arterial</h1>
+        <p>Generado el <span id="printDate"></span></p>
+      </div>
+      <div style="text-align:right">
+        <p><strong>Total de mediciones:</strong> <span id="printCount">0</span></p>
+        <p><strong>Media general:</strong> <span id="printAvg">--/-- mmHg</span></p>
+      </div>
+    </div>
+  </div>
+
+  <main class="content">
+
+    <!-- ========================================================= -->
+    <!-- SOLAPA 1: REGISTRO                                        -->
+    <!-- ========================================================= -->
+    <section id="tab-register" class="tab-panel grid-main" role="tabpanel">
+      <!-- Formulario de carga rápida -->
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title"><i data-lucide="stethoscope"></i> Cargar Nueva Medición</h2>
+          <span class="hint">Campos con * obligatorios</span>
+        </div>
+
+        <form id="bpForm" class="form">
+          <div class="readout">
+            <div class="readout-box">
+              <label for="inputSys" class="label"><span class="dot" style="background:var(--sys)"></span>Sistólica / Máxima *</label>
+              <input type="number" id="inputSys" class="readout-input" inputmode="numeric" min="50" max="300" placeholder="120" required>
+              <span class="readout-unit">mmHg</span>
+            </div>
+            <div class="readout-box">
+              <label for="inputDia" class="label"><span class="dot" style="background:var(--dia)"></span>Diastólica / Mínima *</label>
+              <input type="number" id="inputDia" class="readout-input" inputmode="numeric" min="30" max="200" placeholder="80" required>
+              <span class="readout-unit">mmHg</span>
+            </div>
+            <div class="readout-box field-pulse">
+              <label for="inputPulse" class="label"><span class="dot" style="background:var(--pulse)"></span>Pulsaciones *</label>
+              <div class="readout-row">
+                <input type="number" id="inputPulse" class="readout-input" inputmode="numeric" min="30" max="220" placeholder="72" required>
+                <span class="readout-unit">lpm</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Clasificación automática en tiempo real -->
+          <div id="liveCategoryPreview" class="hidden catbox" aria-live="polite">
+            <i id="liveCategoryIcon" data-lucide="info"></i>
+            <div>
+              <p id="liveCategoryTitle" class="catbox-title"></p>
+              <p id="liveCategoryDesc" class="catbox-desc"></p>
+            </div>
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <label for="inputDate" class="label">Fecha *</label>
+              <input type="date" id="inputDate" class="input" required>
+            </div>
+            <div class="field">
+              <label for="inputTime" class="label">Hora *</label>
+              <input type="time" id="inputTime" class="input" required>
+            </div>
+          </div>
+
+          <hr class="divider">
+
+          <div class="row-2 row-sel">
+            <div class="field">
+              <label for="inputArm" class="label">Brazo <span class="label-opt">(Opcional)</span></label>
+              <select id="inputArm" class="select">
+                <option value="Izquierdo">Izquierdo</option>
+                <option value="Derecho">Derecho</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="inputPosture" class="label">Postura <span class="label-opt">(Opcional)</span></label>
+              <select id="inputPosture" class="select">
+                <option value="Sentado">Sentado (reposo)</option>
+                <option value="Acostado">Acostado</option>
+                <option value="De pie">De pie</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="inputNotes" class="label">Notas libres <span class="label-opt">(Opcional)</span></label>
+            <textarea id="inputNotes" rows="2" class="textarea" placeholder="Ej: En ayunas, post caminata, cefalea leve..."></textarea>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block">
+            <i data-lucide="save"></i> Guardar Medición
+          </button>
+        </form>
+      </div>
+
+      <!-- Columna derecha: Última Medición + Referencia -->
+      <div class="stack">
+        <div id="lastCard" class="card monitor">
+          <svg class="ecg" viewBox="0 0 160 60" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M0 34h38l8-14 9 30 10-44 9 28h18l6-8 6 8h56"/></svg>
+          <div class="card-head" style="margin-bottom:0">
+            <span class="eyebrow">Última Medición</span>
+            <span id="lastBadge" class="badge plain">Sin datos</span>
+          </div>
+          <div class="monitor-bp">
+            <span id="lastBP" class="value num">--/--</span>
+            <span class="unit">mmHg</span>
+          </div>
+          <div class="monitor-meta">
+            <span class="pulse"><i data-lucide="activity"></i><span id="lastPulse" class="num">--</span> lpm</span>
+            <span id="lastDateTime" class="num">--</span>
+          </div>
+          <p id="lastContext" class="monitor-ctx"></p>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title-sm" style="margin-bottom:12px"><i data-lucide="shield-check"></i> Clasificación Orientativa</h3>
+          <div class="ref-list">
+            <div class="ref-row tone-normal"><span>Normal</span><span>&lt;120 y &lt;80</span></div>
+            <div class="ref-row tone-elev"><span>Elevada</span><span>120–129 y &lt;80</span></div>
+            <div class="ref-row tone-g1"><span>HTA Grado 1</span><span>130–139 o 80–89</span></div>
+            <div class="ref-row tone-g2"><span>HTA Grado 2</span><span>≥140 o ≥90</span></div>
+            <div class="ref-row tone-crisis"><span>Crisis Hipertensiva</span><span>&gt;180 o &gt;120</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SOLAPA 2: ESTADÍSTICAS                                    -->
+    <!-- ========================================================= -->
+    <section id="tab-stats" class="tab-panel hidden stack" role="tabpanel">
+      <div class="card filterbar no-print">
+        <h2 class="card-title"><i data-lucide="calendar-range"></i> Comparativa y Media del Período</h2>
+        <div class="segmented" role="group" aria-label="Período">
+          <button data-range="7" class="range-btn seg-btn is-active">Últimos 7 días</button>
+          <button data-range="30" class="range-btn seg-btn">Últimos 30 días</button>
+          <button data-range="all" class="range-btn seg-btn">Todo</button>
+        </div>
+      </div>
+
+      <div class="kpis">
+        <div class="card kpi kpi-sys print-card">
+          <p class="eyebrow">Media Sistólica</p>
+          <p class="value"><span id="kpiAvgSys">--</span> <small>mmHg</small></p>
+        </div>
+        <div class="card kpi kpi-dia print-card">
+          <p class="eyebrow">Media Diastólica</p>
+          <p class="value"><span id="kpiAvgDia">--</span> <small>mmHg</small></p>
+        </div>
+        <div class="card kpi kpi-pulse print-card">
+          <p class="eyebrow">Media Pulso</p>
+          <p class="value"><span id="kpiAvgPulse">--</span> <small>lpm</small></p>
+        </div>
+        <div class="card kpi print-card">
+          <p class="eyebrow">Total Mediciones</p>
+          <p id="kpiTotal" class="value">0</p>
+        </div>
+        <div class="card kpi kpi-ok kpi-wide print-card">
+          <p class="eyebrow">% en Rango Normal</p>
+          <p class="value"><span id="kpiNormalPct">0</span>%</p>
+          <div class="kpi-bar"><i id="kpiNormalBar"></i></div>
+        </div>
+      </div>
+
+      <div class="card print-card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title-sm">Evolución Diaria vs. Media del Período</h3>
+            <p class="muted" style="margin-top:4px">Las líneas horizontales discontinuas marcan tu promedio de Sistólica y Diastólica para comparar cada día.</p>
+          </div>
+          <div class="legend-inline">
+            <span class="leg-sys"><span class="dash"></span> Media Sistólica</span>
+            <span class="leg-dia"><span class="dash"></span> Media Diastólica</span>
+          </div>
+        </div>
+        <div class="chart-box">
+          <canvas id="trendChart" aria-label="Gráfico de evolución de la presión" role="img"></canvas>
+        </div>
+      </div>
+
+      <div class="two-col stack">
+        <div class="card print-card">
+          <h3 class="card-title-sm" style="margin-bottom:12px">Distribución por Categoría Clínica</h3>
+          <div class="chart-box-sm">
+            <canvas id="distChart" aria-label="Gráfico de distribución por categoría" role="img"></canvas>
+          </div>
+        </div>
+        <div class="card print-card">
+          <h3 class="card-title-sm" style="margin-bottom:16px">Desglose de Tomas del Período</h3>
+          <div id="distBreakdown" class="breakdown"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SOLAPA 3: MEDICACIÓN Y ALARMAS                            -->
+    <!-- ========================================================= -->
+    <section id="tab-meds" class="tab-panel hidden grid-main" role="tabpanel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title"><i data-lucide="alarm-clock"></i> Mis Recordatorios de Pastillas</h2>
+            <p id="medTodayLabel" class="muted first-cap" style="margin-top:4px"></p>
+          </div>
+          <div class="med-head-actions">
+            <span id="adherenceBadge" class="pill-badge num">0/0 tomadas hoy</span>
+            <button id="testSoundBtn" class="btn btn-ghost btn-sm">
+              <i data-lucide="volume-2" class="ic-sm"></i> Probar sonido
+            </button>
+          </div>
+        </div>
+
+        <div id="medsList" class="meds-list"></div>
+
+        <p class="note-box">
+          <i data-lucide="info"></i>
+          <span>La alarma sonora y visual funciona en tiempo real mientras esta pestaña permanezca abierta en tu navegador.</span>
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3 id="medFormTitle" class="card-title-sm"><i data-lucide="plus-square"></i> Nuevo Recordatorio</h3>
+          <button id="cancelMedEditBtn" class="hidden link-btn">Cancelar</button>
+        </div>
+
+        <form id="medForm" class="form">
+          <input type="hidden" id="medEditId" value="">
+          <div class="field">
+            <label for="medName" class="label">Nombre del medicamento *</label>
+            <input type="text" id="medName" class="input" required placeholder="Ej: Losartán, Enalapril" autocomplete="off">
+          </div>
+          <div class="row-2">
+            <div class="field">
+              <label for="medDose" class="label">Dosis *</label>
+              <input type="text" id="medDose" class="input" required placeholder="Ej: 50 mg" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="medTime" class="label">Hora *</label>
+              <input type="time" id="medTime" class="input" required>
+            </div>
+          </div>
+          <div class="field">
+            <label for="medFreq" class="label">Frecuencia / Días</label>
+            <select id="medFreq" class="select">
+              <option value="Todos los días">Todos los días</option>
+              <option value="Lunes a Viernes">Lunes a Viernes</option>
+              <option value="Día por medio">Día por medio</option>
+              <option value="Fines de semana">Fines de semana</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="medNotes" class="label">Notas <span class="label-opt">(Opcional)</span></label>
+            <input type="text" id="medNotes" class="input" placeholder="Ej: Con comida, en ayunas..." autocomplete="off">
+          </div>
+          <button type="submit" id="medSubmitBtn" class="btn btn-primary btn-block">
+            <i data-lucide="alarm-clock-plus"></i> Guardar Alarma
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SOLAPA 4: HISTORIAL Y EXPORTAR                            -->
+    <!-- ========================================================= -->
+    <section id="tab-history" class="tab-panel hidden stack" role="tabpanel">
+      <div class="card hist-card print-card">
+        <div class="hist-head">
+          <div>
+            <h2 class="card-title"><i data-lucide="history"></i> Historial Completo</h2>
+            <p class="muted" style="margin-top:4px">Todas tus mediciones guardadas localmente en este dispositivo.</p>
+          </div>
+          <div class="hist-actions no-print">
+            <button id="exportCsvBtn" class="btn btn-ghost btn-sm"><i data-lucide="download" class="ic-sm"></i> Exportar CSV</button>
+            <button id="printBtn" class="btn btn-primary btn-sm"><i data-lucide="printer" class="ic-sm"></i> Imprimir / PDF</button>
+            <button id="resetDataBtn" class="btn btn-danger-soft btn-sm"><i data-lucide="trash-2" class="ic-sm"></i> Limpiar Datos</button>
+          </div>
+        </div>
+
+        <!-- Copia de seguridad (exportar / importar) -->
+        <div class="backup no-print">
+          <div class="backup-text">
+            <p class="backup-title"><i data-lucide="database-backup"></i> Copia de seguridad</p>
+            <p class="muted">Guardá un archivo con todas tus mediciones, remedios y tomas, para pasarlos a otro celular o recuperarlos si borrás el navegador.</p>
+          </div>
+          <div class="backup-actions">
+            <button id="backupExportBtn" class="btn btn-ghost btn-sm"><i data-lucide="download" class="ic-sm"></i> Exportar copia</button>
+            <button id="backupImportBtn" class="btn btn-ghost btn-sm"><i data-lucide="upload" class="ic-sm"></i> Importar copia</button>
+            <input type="file" id="backupFile" accept=".json,application/json" class="hidden">
+          </div>
+        </div>
+
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Hora</th>
+              <th>Presión (mmHg)</th>
+              <th>Pulso</th>
+              <th>Clasificación</th>
+              <th>Contexto / Notas</th>
+              <th class="no-print" style="text-align:right">Acción</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <p>Tus registros se guardan automáticamente en tu navegador (<code>localStorage</code>) de forma privada.</p>
+    <p id="appVersion" class="app-version"></p>
+    <p>Aviso médico: Esta herramienta es solo informativa y <strong>no reemplaza la consulta con un profesional de la salud</strong>.</p>
+  </footer>
+
+</body>
+</html>

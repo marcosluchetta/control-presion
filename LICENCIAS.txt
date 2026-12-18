@@ -1,0 +1,9 @@
+Componentes de terceros incluidos en esta app
+=============================================
+
+- Chart.js 4.4.1 (gráficos) — Licencia MIT — https://www.chartjs.org
+- Íconos Lucide 0.469.0 — Licencia ISC — https://lucide.dev
+- Fuente Atkinson Hyperlegible (Braille Institute) — SIL Open Font License 1.1
+- Fuente Bricolage Grotesque — SIL Open Font License 1.1
+
+Todos permiten uso y redistribución gratuitos.
